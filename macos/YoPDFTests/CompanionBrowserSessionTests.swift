@@ -187,4 +187,120 @@ final class CompanionBrowserSessionTests: XCTestCase {
         XCTAssertFalse(session.isWebViewLoaded)
         XCTAssertEqual(session.currentURL, CompanionBrowserPreset.gemini.url)
     }
+
+    // MARK: - Clipboard Bridge
+
+    func testClipboardBridgeParsesValidTextAndHTMLPayloads() {
+        let token = "test-token-123"
+
+        let textOnly = CompanionClipboardBridge.parsePayload(
+            from: ["token": token, "text": "https://github.com/marin-community/levanter"],
+            expectedToken: token
+        )
+        XCTAssertEqual(
+            textOnly,
+            CompanionClipboardPayload(text: "https://github.com/marin-community/levanter", html: nil)
+        )
+
+        let htmlOnly = CompanionClipboardBridge.parsePayload(
+            from: ["token": token, "html": "<p>Hello</p>"],
+            expectedToken: token
+        )
+        XCTAssertEqual(
+            htmlOnly,
+            CompanionClipboardPayload(text: nil, html: "<p>Hello</p>")
+        )
+
+        let rich = CompanionClipboardBridge.parsePayload(
+            from: ["token": token, "text": "Hello", "html": "<b>Hello</b>"],
+            expectedToken: token
+        )
+        XCTAssertEqual(
+            rich,
+            CompanionClipboardPayload(text: "Hello", html: "<b>Hello</b>")
+        )
+    }
+
+    func testClipboardBridgeRejectsInvalidTokenEmptyAndOversizedPayloads() {
+        let token = "expected-token"
+
+        // Wrong or missing token.
+        XCTAssertNil(CompanionClipboardBridge.parsePayload(
+            from: ["token": "wrong-token", "text": "hello"],
+            expectedToken: token
+        ))
+        XCTAssertNil(CompanionClipboardBridge.parsePayload(
+            from: ["text": "hello"],
+            expectedToken: token
+        ))
+
+        // Non-dictionary body or missing text/html fields.
+        XCTAssertNil(CompanionClipboardBridge.parsePayload(from: "hello", expectedToken: token))
+        XCTAssertNil(CompanionClipboardBridge.parsePayload(
+            from: ["token": token],
+            expectedToken: token
+        ))
+
+        // Oversized payload exceeds maxPayloadUTF8Bytes.
+        let oversized = String(repeating: "a", count: CompanionClipboardBridge.maxPayloadUTF8Bytes + 1)
+        XCTAssertNil(CompanionClipboardBridge.parsePayload(
+            from: ["token": token, "text": oversized],
+            expectedToken: token
+        ))
+    }
+
+    @MainActor
+    func testClipboardBridgeWritesTextAndHTMLToDisposablePasteboard() {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+
+        let payload = CompanionClipboardPayload(
+            text: "Levanter #1203",
+            html: "<a href=\"https://github.com/marin-community/levanter\">Levanter #1203</a>"
+        )
+        XCTAssertTrue(CompanionClipboardBridge.write(payload, to: pasteboard))
+        XCTAssertEqual(pasteboard.string(forType: .string), payload.text)
+        XCTAssertEqual(pasteboard.string(forType: .html), payload.html)
+
+        // Empty payload with neither text nor html is rejected without crashing.
+        XCTAssertFalse(CompanionClipboardBridge.write(
+            CompanionClipboardPayload(text: nil, html: nil),
+            to: pasteboard
+        ))
+    }
+
+    @MainActor
+    func testSessionInstallsClipboardScriptAndReleasesWithoutRetainCycle() {
+        let suiteName = "app.yopdf.tests.companion.clipboard.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        var writtenPayloads: [CompanionClipboardPayload] = []
+        weak var weakSession: CompanionBrowserSession?
+
+        autoreleasepool {
+            let session = CompanionBrowserSession(
+                initialPreset: .chatgpt,
+                userDefaults: defaults,
+                usePersistentDataStore: false,
+                clipboardWriter: { payload in
+                    writtenPayloads.append(payload)
+                    return true
+                }
+            )
+            weakSession = session
+
+            let webView = session.ensureWebView()
+            XCTAssertEqual(webView.configuration.userContentController.userScripts.count, 1)
+
+            // Reject forged message with invalid token.
+            XCTAssertFalse(session.handleClipboardBridgeMessage(["token": "forged", "text": "nope"]))
+            XCTAssertTrue(writtenPayloads.isEmpty)
+
+            session.closeAndReleaseMemory()
+            XCTAssertEqual(webView.configuration.userContentController.userScripts.count, 0)
+        }
+
+        XCTAssertNil(weakSession, "WKUserContentController must not strongly retain CompanionBrowserSession.")
+    }
 }
