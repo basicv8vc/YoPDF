@@ -6,6 +6,21 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>YoPDF</title>
         <item>
+            <title>2026.12.6</title>
+            <pubDate>Sun, 06 Dec 2026 13:05:50 +0900</pubDate>
+            <link>https://github.com/basicv8vc/YoPDF/releases</link>
+            <sparkle:version>17</sparkle:version>
+            <sparkle:shortVersionString>2026.12.6</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[## What's Changed
+* fix(macos): bridge clipboard writes in companion WKWebView by @basicv8vc in https://github.com/basicv8vc/YoPDF/pull/70
+
+
+**Full Changelog**: https://github.com/basicv8vc/YoPDF/compare/v2026.11.25...v2026.12.6
+]]></description>
+            <enclosure url="https://github.com/basicv8vc/YoPDF/releases/download/v2026.12.6/YoPDF-2026.12.6-build17-universal.dmg" length="7688749" type="application/octet-stream" sparkle:edSignature="WTteHonFgCavVwnbAVH8zRo6mp5davHOgmAFGNT4GsB38qfSr7Es2AeSSv4pTDOVLauMHJQs/vlbVKN5Yt8MDw=="/>
+        </item>
+        <item>
             <title>2026.11.25</title>
             <pubDate>Wed, 25 Nov 2026 10:57:40 +0900</pubDate>
             <link>https://github.com/basicv8vc/YoPDF/releases</link>
@@ -36,26 +51,9 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 ]]></description>
             <enclosure url="https://github.com/basicv8vc/YoPDF/releases/download/v2026.11.24.2/YoPDF-2026.11.24.2-build15-universal.dmg" length="7674578" type="application/octet-stream" sparkle:edSignature="Bpc9v/TAIMEfBjQ8e8WurST6uX5trE2fTFQvl9j9rGCGusmuJh+fs8vHHarwFGYsELz2ETc65WwSrzREP+ouCw=="/>
         </item>
-        <item>
-            <title>2026.11.24</title>
-            <pubDate>Tue, 24 Nov 2026 23:17:55 +0900</pubDate>
-            <link>https://github.com/basicv8vc/YoPDF/releases</link>
-            <sparkle:version>14</sparkle:version>
-            <sparkle:shortVersionString>2026.11.24</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[## What's changed
-
-- Sticker notes now show a single YoPDF hover card without a duplicate PDFKit tooltip.
-- The expanded note editor is centered in the reader window, so it stays visible when you open it from either side of a PDF.
-- Removed the Markdown editor theme picker.
-
-**Full changelog**: https://github.com/basicv8vc/YoPDF/compare/v2026.11.18.2...v2026.11.24
-]]></description>
-            <enclosure url="https://github.com/basicv8vc/YoPDF/releases/download/v2026.11.24/YoPDF-2026.11.24-build14-universal.dmg" length="7543861" type="application/octet-stream" sparkle:edSignature="OvsLTDirwYu7SSKQiNNBeQb1gacv6ptQ1qEF7rfJElNd28vVndl1x75P8KbN3BZSbsjTSgVWRKx4n1CGzxjcCA=="/>
-        </item>
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: +zCwAF7/WmWjFYtEmf0W9Evp+o2RHX14q71vRi7ccEL4okWW5821266PGgYzOhnkNtgtB4QT1As7qoIZkKyjDw==
-length: 3876
+edSignature: c7kp5vQ3cTRGeTckkq5LitlFlzpFh6ZHKEDXG3qLwmzmWktQZnVTQNJClsT4cGDS1cnfGp2QOCuBuShGfhTjAg==
+length: 3734
 -->
