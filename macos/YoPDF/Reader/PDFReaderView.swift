@@ -1253,10 +1253,6 @@ struct PDFReaderView: View {
                     VStack(spacing: 0) {
                         toolbar(availableWidth: readerWidth)
                         Divider()
-                        if isSearchPresented {
-                            searchBar
-                            Divider()
-                        }
                         content
                             .modifier(ReaderPDFDropDestination(
                                 isTargeted: $isDropTargeted,
@@ -1551,6 +1547,22 @@ struct PDFReaderView: View {
                 savedHelp: "All annotation changes are saved",
                 pendingHelp: "YoPDF will save annotation changes automatically."
             )
+
+            Button {
+                if isSearchPresented {
+                    closeSearch()
+                } else {
+                    showSearch()
+                }
+            } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 13, weight: .medium))
+            }
+            .buttonStyle(ReaderInteractiveButtonStyle(isSelected: isSearchPresented))
+            .disabled(!model.isLoaded)
+            .accessibilityIdentifier("pdf-toolbar-search-button")
+            .accessibilityLabel(isSearchPresented ? "Hide Search" : "Find in PDF")
+            .help(isSearchPresented ? "Hide Search (Esc)" : "Find in PDF (⌘F)")
         }
         .buttonStyle(ReaderInteractiveButtonStyle())
         .padding(.horizontal, 14)
@@ -1704,65 +1716,117 @@ struct PDFReaderView: View {
         }
     }
 
-    private var searchBar: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
+    private var isSearchNoMatches: Bool {
+        !searchSession.query.isEmpty
+            && !searchSession.isSearching
+            && searchSession.results.isEmpty
+    }
 
-            TextField("Find in PDF", text: Binding(
-                get: { searchSession.inputQuery },
-                set: { searchSession.search($0, in: model.document) }
-            ))
+    private var searchFieldBorderColor: Color {
+        if isSearchNoMatches {
+            return Color.red.opacity(0.45)
+        }
+        if isSearchFieldFocused {
+            return Color.accentColor.opacity(0.55)
+        }
+        return Color.primary.opacity(0.08)
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(isSearchFieldFocused ? Color.accentColor : Color.secondary)
+
+                TextField("Find in PDF", text: Binding(
+                    get: { searchSession.inputQuery },
+                    set: { searchSession.search($0, in: model.document) }
+                ))
                 .textFieldStyle(.plain)
+                .font(.system(size: 13))
                 .focused($isSearchFieldFocused)
                 .accessibilityIdentifier("pdf-search-field")
                 .onSubmit(showNextSearchResult)
                 .onExitCommand(perform: closeSearch)
-                .frame(minWidth: 120, maxWidth: 360)
+                .frame(minWidth: 140, maxWidth: 210)
 
-            if !searchSession.inputQuery.isEmpty {
-                Button {
-                    searchSession.clear()
-                    isSearchFieldFocused = true
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
+                if !searchSession.query.isEmpty {
+                    Text(searchResultSummary)
+                        .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                        .foregroundStyle(isSearchNoMatches ? Color.red.opacity(0.85) : Color.secondary)
+                        .fixedSize()
+                        .accessibilityIdentifier("pdf-search-result-summary")
+                        .accessibilityLabel(searchResultAccessibilityLabel)
                 }
-                .foregroundStyle(.secondary)
-                .accessibilityLabel("Clear search")
-                .help("Clear search")
-            }
 
-            Text(searchResultSummary)
-                .font(.callout.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 84, alignment: .leading)
-                .accessibilityIdentifier("pdf-search-result-summary")
-                .accessibilityLabel(searchResultAccessibilityLabel)
-
-            Button(action: showPreviousSearchResult) {
-                Image(systemName: "chevron.up")
+                if !searchSession.inputQuery.isEmpty {
+                    Button {
+                        searchSession.clear()
+                        isSearchFieldFocused = true
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 12))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("Clear search")
+                    .help("Clear search")
+                }
             }
-            .disabled(searchSession.results.isEmpty)
-            .accessibilityLabel("Previous search result")
-            .help("Previous result (⇧⌘G)")
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.primary.opacity(0.05))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(
+                        searchFieldBorderColor,
+                        lineWidth: (isSearchFieldFocused || isSearchNoMatches) ? 1 : 0.5
+                    )
+            )
 
-            Button(action: showNextSearchResult) {
-                Image(systemName: "chevron.down")
-            }
-            .disabled(searchSession.results.isEmpty)
-            .accessibilityLabel("Next search result")
-            .help("Next result (⌘G)")
+            Divider()
+                .frame(height: 16)
+                .padding(.horizontal, 1)
 
-            Button(action: closeSearch) {
-                Image(systemName: "xmark")
+            HStack(spacing: 2) {
+                Button(action: showPreviousSearchResult) {
+                    Image(systemName: "chevron.up")
+                        .font(.system(size: 11.5, weight: .semibold))
+                }
+                .disabled(searchSession.results.isEmpty)
+                .accessibilityLabel("Previous search result")
+                .help("Previous result (⇧⌘G)")
+
+                Button(action: showNextSearchResult) {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 11.5, weight: .semibold))
+                }
+                .disabled(searchSession.results.isEmpty)
+                .accessibilityLabel("Next search result")
+                .help("Next result (⌘G)")
+
+                Button(action: closeSearch) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .semibold))
+                }
+                .accessibilityLabel("Close search")
+                .help("Close search (Esc)")
             }
-            .accessibilityLabel("Close search")
-            .help("Close search (Esc)")
+            .buttonStyle(ReaderInteractiveButtonStyle(insets: EdgeInsets(top: 2, leading: 2, bottom: 2, trailing: 2)))
         }
-        .buttonStyle(ReaderInteractiveButtonStyle())
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(.bar)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.12), radius: 14, x: 0, y: 5)
+        .shadow(color: .black.opacity(0.04), radius: 2, x: 0, y: 1)
     }
 
     private var findNextSearchResultAction: (@MainActor () -> Void)? {
@@ -1793,7 +1857,7 @@ struct PDFReaderView: View {
         else {
             return "No matches"
         }
-        return "\(currentResultIndex + 1) of \(searchSession.results.count)"
+        return "\(currentResultIndex + 1) / \(searchSession.results.count)"
     }
 
     private var searchResultAccessibilityLabel: String {
@@ -2148,6 +2212,12 @@ struct PDFReaderView: View {
                         requestCompose(.note(note, anchor), in: paneID)
                     }
                 )
+
+                if isPaneActive && isSearchPresented {
+                    searchBar
+                        .padding(.top, 12)
+                        .padding(.trailing, 20)
+                }
 
                 if tab.layoutTree.paneCount > 1 {
                     Rectangle()
