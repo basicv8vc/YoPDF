@@ -136,13 +136,13 @@ final class NoteDraftProtectionTests: XCTestCase {
         XCTAssertTrue(store.hasUncommittedChanges)
 
         // The popover goes away without the user answering anything.
-        store.closePopover()
-        XCTAssertFalse(store.isPresented)
+        store.popoverDismissed()
+        XCTAssertEqual(store.presentation, .hidden)
         XCTAssertEqual(store.session?.contents, "Half a thought", "the text is not popover state")
         XCTAssertEqual(store.session?.paper, .mint)
 
         // ...and comes back on the next render.
-        store.isPresented = true
+        store.presentPopover()
         XCTAssertEqual(store.session?.contents, "Half a thought")
         XCTAssertEqual(store.session?.id, session.id, "the same session, not a new empty one")
     }
@@ -174,7 +174,7 @@ final class NoteDraftProtectionTests: XCTestCase {
             .draft
         )
 
-        store.closePopover()
+        store.popoverDismissed()
         XCTAssertEqual(store.session?.contents, "Expanded editor text")
         XCTAssertEqual(store.session?.style.palette, .mint)
         XCTAssertTrue(store.hasUncommittedChanges)
@@ -236,6 +236,73 @@ final class NoteDraftProtectionTests: XCTestCase {
         XCTAssertTrue(model.hasUnsavedChanges, "the PDF still requires its normal document save")
     }
 
+    // MARK: - Expanding keeps the draft
+
+    /// Expanding hides the popover, and the popover's binding writes that
+    /// dismissal back. An untouched edit draft is clean, so treating that
+    /// write-back as "the user walked away" used to end the session and leave
+    /// the expanded editor unable to save anything.
+    func testExpandingAnUntouchedEditDraftKeepsItAlive() throws {
+        let model = openModel(at: try makeFixture())
+        let note = try addPageNote(to: model)
+        model.abandonUnsavedChanges()
+
+        let store = NoteComposerStore()
+        let session = try beginEditDraft(for: note, in: model, store: store)
+        XCTAssertFalse(store.hasUncommittedChanges, "an untouched edit draft is clean")
+
+        store.expand()
+        XCTAssertEqual(store.presentation, .expanded)
+        XCTAssertEqual(store.session?.id, session.id)
+
+        // What SwiftUI writes back while the popover tears down.
+        store.popoverDismissed()
+        XCTAssertEqual(store.presentation, .expanded)
+        XCTAssertEqual(store.session?.id, session.id, "expanding must not drop the draft")
+
+        session.contents = "Edited in the expanded editor"
+        guard case .success = store.commit(using: model) else {
+            return XCTFail("the expanded editor must still be able to save")
+        }
+        XCTAssertEqual(store.presentation, .hidden)
+        XCTAssertEqual(try notes(on: 0, in: model).first?.contents, "Edited in the expanded editor")
+    }
+
+    func testCollapsingReturnsTheDraftToThePopover() throws {
+        let model = openModel(at: try makeFixture())
+        let note = try addPageNote(to: model)
+        model.abandonUnsavedChanges()
+
+        let store = NoteComposerStore()
+        let session = try beginEditDraft(for: note, in: model, store: store)
+
+        store.expand()
+        store.collapse()
+
+        XCTAssertEqual(store.presentation, .popover)
+        XCTAssertEqual(store.session?.id, session.id)
+    }
+
+    /// Both editors write `false` back through their bindings while they tear
+    /// down, so neither write-back may resurrect or discard a composer that has
+    /// already moved on.
+    func testPresentationWriteBacksCannotMoveAClosedComposer() throws {
+        let model = openModel(at: try makeFixture())
+        let note = try addPageNote(to: model)
+        model.abandonUnsavedChanges()
+
+        let store = NoteComposerStore()
+        try beginEditDraft(for: note, in: model, store: store)
+        store.expand()
+        store.end()
+
+        store.collapse()
+        store.popoverDismissed()
+
+        XCTAssertEqual(store.presentation, .hidden)
+        XCTAssertNil(store.session)
+    }
+
     /// Case 7: a composer nobody typed into is dropped silently. A confirmation
     /// for an empty draft would train the user to dismiss the real one.
     func testCleanDraftIsDroppedWithoutAsking() throws {
@@ -246,12 +313,11 @@ final class NoteDraftProtectionTests: XCTestCase {
         XCTAssertFalse(store.hasUncommittedChanges)
         XCTAssertFalse(work(model, store).hasChanges)
 
-        store.closePopover()
-        store.discardIfClean()
+        store.popoverDismissed()
 
         XCTAssertNil(store.session)
         XCTAssertEqual(session.contents, "")
-        XCTAssertFalse(store.isPresented)
+        XCTAssertEqual(store.presentation, .hidden)
     }
 
     /// Clicking another marker dismisses the popover first, so opening a second
@@ -723,7 +789,7 @@ final class NoteDraftProtectionTests: XCTestCase {
 
         XCTAssertNil(store.session, "a resolved draft must not stay on screen")
         XCTAssertFalse(store.hasUncommittedChanges)
-        XCTAssertFalse(store.isPresented)
+        XCTAssertEqual(store.presentation, .hidden)
         XCTAssertEqual(try notes(on: 0, in: model).count, 2, "the thought joined the thread")
 
         // This is what `perform(.compose)` does right after the alert closes.

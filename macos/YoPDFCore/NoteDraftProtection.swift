@@ -215,9 +215,6 @@ public final class NoteComposerSession: ObservableObject, Identifiable {
         }
     }
 
-    /// Kept here so expanding the editor survives a popover rebuild.
-    @Published public var isExpanded: Bool = false
-
     /// Version of this draft, used to keep a quit approval honest.
     ///
     /// Assigned by the owning `NoteComposerStore` from a counter that is global
@@ -406,6 +403,20 @@ public final class NoteComposerSession: ObservableObject, Identifiable {
     }
 }
 
+// MARK: - Presentation
+
+/// Where the composer currently is on screen.
+///
+/// One value rather than a pair of booleans, because "the popover is not
+/// visible" has two unrelated causes: the user walked away from the draft, or
+/// the draft moved into the expanded editor. Only the first may drop a clean
+/// draft, and only the second may leave the expanded editor on screen.
+public enum NoteComposerPresentation: Equatable, Sendable {
+    case hidden
+    case popover
+    case expanded
+}
+
 // MARK: - Store
 
 /// The window's one composer, and the draft that outlives its popover.
@@ -413,15 +424,15 @@ public final class NoteComposerSession: ObservableObject, Identifiable {
 /// Presentation and content are separate values on purpose. A popover is
 /// dismissed by any click outside it, and SwiftUI clears an `item`/`isPresented`
 /// binding when that happens; if the draft lived behind that binding it would be
-/// destroyed by a click. `isPresented` can therefore become false while
+/// destroyed by a click. `presentation` can therefore become `.hidden` while
 /// `session` — and the text in it — stays exactly where it was.
 @MainActor
 public final class NoteComposerStore: ObservableObject {
 
     @Published public private(set) var session: NoteComposerSession?
 
-    /// Whether the popover is on screen. Not a proxy for "there is a draft".
-    @Published public var isPresented: Bool = false
+    /// Where the draft is on screen. Not a proxy for "there is a draft".
+    @Published public private(set) var presentation: NoteComposerPresentation = .hidden
 
     /// Monotonic version of the draft. See `UnsavedWork`.
     @Published public private(set) var revision: Int = 0
@@ -459,7 +470,7 @@ public final class NoteComposerStore: ObservableObject {
         )
         session.onChange = { [weak self] in self?.draftChanged() }
         self.session = session
-        isPresented = true
+        presentation = .popover
         bumpRevision(on: session)
         return true
     }
@@ -489,7 +500,7 @@ public final class NoteComposerStore: ObservableObject {
     /// This is Cancel: no annotation is added, no `/Contents` is rewritten, no
     /// Undo entry appears and the document stays as clean as it was.
     public func end() {
-        isPresented = false
+        presentation = .hidden
         guard session != nil else { return }
         session?.onChange = nil
         session = nil
@@ -498,11 +509,37 @@ public final class NoteComposerStore: ObservableObject {
         bumpRevision(on: nil)
     }
 
-    /// Hides the popover without touching the draft.
+    /// The user clicked outside the popover.
     ///
-    /// Used when a prompt needs the window, and when the user clicks outside.
-    public func closePopover() {
-        isPresented = false
+    /// SwiftUI writes the same `false` back through the presentation binding
+    /// whenever the popover disappears for any other reason — expanding, saving,
+    /// a rebuilt pane — so only a dismissal that started in the popover counts.
+    /// Anything else has to leave the draft exactly where it is.
+    public func popoverDismissed() {
+        guard presentation == .popover else { return }
+        presentation = .hidden
+        discardIfClean()
+    }
+
+    /// Moves the open composer into the expanded editor.
+    ///
+    /// The draft is untouched: the popover going away here is a presentation
+    /// change, not the user walking away from the note.
+    public func expand() {
+        guard session != nil, presentation == .popover else { return }
+        presentation = .expanded
+    }
+
+    /// Returns the expanded editor to the compact popover.
+    public func collapse() {
+        guard presentation == .expanded else { return }
+        presentation = .popover
+    }
+
+    /// Shows the compact editor again for a draft that is not on screen.
+    public func presentPopover() {
+        guard session != nil else { return }
+        presentation = .popover
     }
 
     /// Drops a draft that has nothing worth keeping.
