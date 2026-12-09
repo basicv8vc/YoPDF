@@ -6,6 +6,22 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>YoPDF</title>
         <item>
+            <title>2026.12.6.2</title>
+            <pubDate>Wed, 09 Dec 2026 15:17:26 +0900</pubDate>
+            <link>https://github.com/basicv8vc/YoPDF/releases</link>
+            <sparkle:version>18</sparkle:version>
+            <sparkle:shortVersionString>2026.12.6.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[## What's Changed
+* feat(macos): redesign PDF search bar as floating card with toolbar toggle by @basicv8vc in https://github.com/basicv8vc/YoPDF/pull/71
+* fix(macos): keep the note draft alive when the expanded editor opens by @basicv8vc in https://github.com/basicv8vc/YoPDF/pull/72
+
+
+**Full Changelog**: https://github.com/basicv8vc/YoPDF/compare/v2026.12.6...v2026.12.6.2
+]]></description>
+            <enclosure url="https://github.com/basicv8vc/YoPDF/releases/download/v2026.12.6.2/YoPDF-2026.12.6.2-build18-universal.dmg" length="7733958" type="application/octet-stream" sparkle:edSignature="tdglEU/A1r7cMHM5QRoH19vbqTgXHERlqjyaOubKU/ZVQk8XbrQIm2F/tb4gOx0w8ovaE0oSYp2yWrv1TvMkCw=="/>
+        </item>
+        <item>
             <title>2026.12.6</title>
             <pubDate>Sun, 06 Dec 2026 13:05:50 +0900</pubDate>
             <link>https://github.com/basicv8vc/YoPDF/releases</link>
@@ -35,25 +51,9 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 ]]></description>
             <enclosure url="https://github.com/basicv8vc/YoPDF/releases/download/v2026.11.25/YoPDF-2026.11.25-build16-universal.dmg" length="7681375" type="application/octet-stream" sparkle:edSignature="2h6Ybat2fDsEod1dP9glMpc3cwt4NtyRhT6Ry9+3fhW71yuzZSqbNZN6mssD3Hrc0jEgoruAsRjd4XGB93MkAg=="/>
         </item>
-        <item>
-            <title>2026.11.24.2</title>
-            <pubDate>Tue, 24 Nov 2026 23:35:22 +0900</pubDate>
-            <link>https://github.com/basicv8vc/YoPDF/releases</link>
-            <sparkle:version>15</sparkle:version>
-            <sparkle:shortVersionString>2026.11.24.2</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[## What's new
-
-- Open Gemini or another web tool alongside your PDF in a resizable companion browser. Click **Ask Gemini** in the title bar or press **Option–Command–G**.
-- Use **Ask Gemini** on selected PDF text to copy the selection and open the browser. Paste the text when you are ready to share it.
-
-**Full changelog**: https://github.com/basicv8vc/YoPDF/compare/v2026.11.24...v2026.11.24.2
-]]></description>
-            <enclosure url="https://github.com/basicv8vc/YoPDF/releases/download/v2026.11.24.2/YoPDF-2026.11.24.2-build15-universal.dmg" length="7674578" type="application/octet-stream" sparkle:edSignature="Bpc9v/TAIMEfBjQ8e8WurST6uX5trE2fTFQvl9j9rGCGusmuJh+fs8vHHarwFGYsELz2ETc65WwSrzREP+ouCw=="/>
-        </item>
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: c7kp5vQ3cTRGeTckkq5LitlFlzpFh6ZHKEDXG3qLwmzmWktQZnVTQNJClsT4cGDS1cnfGp2QOCuBuShGfhTjAg==
-length: 3734
+edSignature: DUfIJSHSM8esiHIb1qoEj6MxpfszQQgkoHd9cAF1ptuTHGyjdgRxyV7VE3IA38thhXIdqRlqZNejxNX5Y3oDCA==
+length: 3706
 -->
