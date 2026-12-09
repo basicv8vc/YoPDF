@@ -919,7 +919,7 @@ final class NoteStickerStyleTests: XCTestCase {
         XCTAssertTrue(session.hasUncommittedChanges)
         XCTAssertGreaterThan(store.revision, revision, "a motif change bumps the draft revision")
 
-        store.closePopover()
+        store.popoverDismissed()
         XCTAssertNotNil(store.session)
         XCTAssertEqual(store.session?.style, NoteStickerStyle(motif: .cherry, palette: .rose))
         store.discardIfClean()

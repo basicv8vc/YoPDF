@@ -1534,9 +1534,9 @@ struct PDFReaderView: View {
 
             // A popover is dismissed by any click outside it. The draft survives
             // that, so there has to be a way back to it.
-            if composerStore.hasUncommittedChanges && !composerStore.isPresented {
+            if composerStore.hasUncommittedChanges && composerStore.presentation == .hidden {
                 Button {
-                    composerStore.isPresented = true
+                    composerStore.presentPopover()
                 } label: {
                     Label("Note Draft", systemImage: "square.and.pencil")
                         .font(.caption)
@@ -1915,9 +1915,6 @@ struct PDFReaderView: View {
             }
             .onChange(of: model.annotationRevision) { _, _ in
                 composerStore.reconcile(with: model)
-            }
-            .onChange(of: composerStore.isPresented) { _, presented in
-                if !presented { composerStore.discardIfClean() }
             }
             .alert(
                 "Couldn’t open this document",
@@ -3241,10 +3238,7 @@ struct PDFReaderView: View {
         if let target = session(for: action) {
             workspace.activate(tabID: target.id)
             for paneSession in target.paneSessions.values {
-                let store = paneSession.paneModel.noteComposerStore
-                if store.hasSession {
-                    store.isPresented = true
-                }
+                paneSession.paneModel.noteComposerStore.presentPopover()
             }
         }
         finishFinderOpenRequestIfResolved()

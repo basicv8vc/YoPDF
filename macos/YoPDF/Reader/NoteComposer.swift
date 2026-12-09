@@ -4,14 +4,15 @@ import YoPDFCore
 
 /// Presents both editors from the reader. An expanded sheet belongs to the
 /// reader window, so the compact popover's anchor cannot shift the sheet.
+///
+/// Both editors read the store's one session, so there is no second copy of the
+/// draft to drift away from the first.
 struct NoteComposerPresentation: ViewModifier {
     @ObservedObject var store: NoteComposerStore
     let model: PDFDocumentModel
     let fallbackAnchor: CGRect
     let onEditGroupEntry: (NoteSelection, NoteThreadEntry) -> Void
 
-    @State private var expandedSession: NoteComposerSession?
-    @State private var showsExpandedEditor = false
     #if DEBUG
     @State private var autoExpandedSessionID: UUID?
     #endif
@@ -19,7 +20,7 @@ struct NoteComposerPresentation: ViewModifier {
     func body(content: Content) -> some View {
         content
             .popover(
-                isPresented: $store.isPresented,
+                isPresented: popoverPresentation,
                 attachmentAnchor: .rect(.rect(store.session?.anchorRect ?? fallbackAnchor)),
                 arrowEdge: .top
             ) {
@@ -28,7 +29,7 @@ struct NoteComposerPresentation: ViewModifier {
                         session: session,
                         model: model,
                         onDismiss: store.end,
-                        onExpand: { expand(session) },
+                        onExpand: store.expand,
                         onEditGroupEntry: onEditGroupEntry
                     )
                     .id(session.id)
@@ -37,37 +38,43 @@ struct NoteComposerPresentation: ViewModifier {
                         if UserDefaults.standard.bool(forKey: "YOPDF_SCREENSHOT_EXPANDED"),
                            autoExpandedSessionID != session.id {
                             autoExpandedSessionID = session.id
-                            expand(session)
+                            store.expand()
                         }
                         #endif
                     }
                 }
             }
-            .sheet(isPresented: $showsExpandedEditor, onDismiss: returnToCompactEditor) {
-                if let expandedSession {
-                    NoteStickerSheetEditor(session: expandedSession, model: model) {
-                        saveExpanded(expandedSession)
+            .sheet(isPresented: expandedPresentation) {
+                if let session = store.session {
+                    NoteStickerSheetEditor(session: session, model: model) {
+                        saveExpanded(session)
                     }
+                    // Cancel restores the snapshot taken when the sheet opened, so
+                    // a different session must not inherit it.
+                    .id(session.id)
                 }
             }
     }
 
-    private func expand(_ session: NoteComposerSession) {
-        guard expandedSession == nil, store.session === session else { return }
-        expandedSession = session
-        store.closePopover()
-        showsExpandedEditor = true
+    private var popoverPresentation: Binding<Bool> {
+        Binding(
+            get: { store.presentation == .popover },
+            set: { presented in
+                if !presented { store.popoverDismissed() }
+            }
+        )
     }
 
-    private func returnToCompactEditor() {
-        if let expandedSession, store.session === expandedSession {
-            store.isPresented = true
-        }
-        expandedSession = nil
+    private var expandedPresentation: Binding<Bool> {
+        Binding(
+            get: { store.presentation == .expanded },
+            set: { presented in
+                if !presented { store.collapse() }
+            }
+        )
     }
 
     private func saveExpanded(_ session: NoteComposerSession) -> String? {
-        guard store.session === session else { return "This note is no longer being edited." }
         switch session.commit(to: model) {
         case .success:
             if session.isGroupComposer {
