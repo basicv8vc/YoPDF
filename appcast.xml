@@ -6,6 +6,17 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>YoPDF</title>
         <item>
+            <title>2026.12.9</title>
+            <pubDate>Wed, 09 Dec 2026 17:03:06 +0900</pubDate>
+            <link>https://github.com/basicv8vc/YoPDF/releases</link>
+            <sparkle:version>19</sparkle:version>
+            <sparkle:shortVersionString>2026.12.9</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[**Full Changelog**: https://github.com/basicv8vc/YoPDF/compare/v2026.12.6.2...v2026.12.9
+]]></description>
+            <enclosure url="https://github.com/basicv8vc/YoPDF/releases/download/v2026.12.9/YoPDF-2026.12.9-build19-universal.dmg" length="7733894" type="application/octet-stream" sparkle:edSignature="iwMcAousFdyeVJj850OMxeLGV4jOT0XMk6Fg9bBI3iwO9uzzoYy0WsEnq+X9Wb5Dst7KB8lR4aTtLkGdBaAXDw=="/>
+        </item>
+        <item>
             <title>2026.12.6.2</title>
             <pubDate>Wed, 09 Dec 2026 15:17:26 +0900</pubDate>
             <link>https://github.com/basicv8vc/YoPDF/releases</link>
@@ -36,24 +47,9 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 ]]></description>
             <enclosure url="https://github.com/basicv8vc/YoPDF/releases/download/v2026.12.6/YoPDF-2026.12.6-build17-universal.dmg" length="7688749" type="application/octet-stream" sparkle:edSignature="WTteHonFgCavVwnbAVH8zRo6mp5davHOgmAFGNT4GsB38qfSr7Es2AeSSv4pTDOVLauMHJQs/vlbVKN5Yt8MDw=="/>
         </item>
-        <item>
-            <title>2026.11.25</title>
-            <pubDate>Wed, 25 Nov 2026 10:57:40 +0900</pubDate>
-            <link>https://github.com/basicv8vc/YoPDF/releases</link>
-            <sparkle:version>16</sparkle:version>
-            <sparkle:shortVersionString>2026.11.25</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[## What's changed
-
-- Fixed a layout issue that could push the Ask Gemini panel and its header controls outside the reader window. Both panes now stay within the window, and the PDF toolbar can scroll horizontally when space is tight.
-
-**Full changelog**: https://github.com/basicv8vc/YoPDF/compare/v2026.11.24.2...v2026.11.25
-]]></description>
-            <enclosure url="https://github.com/basicv8vc/YoPDF/releases/download/v2026.11.25/YoPDF-2026.11.25-build16-universal.dmg" length="7681375" type="application/octet-stream" sparkle:edSignature="2h6Ybat2fDsEod1dP9glMpc3cwt4NtyRhT6Ry9+3fhW71yuzZSqbNZN6mssD3Hrc0jEgoruAsRjd4XGB93MkAg=="/>
-        </item>
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: DUfIJSHSM8esiHIb1qoEj6MxpfszQQgkoHd9cAF1ptuTHGyjdgRxyV7VE3IA38thhXIdqRlqZNejxNX5Y3oDCA==
-length: 3706
+edSignature: hMRhVHeag2IT/LDpayArLgjtWkFAC6E1MoWvc0f25QTZs8h7AyQ1mynLUwNbdUA6kawSnpzJNwD+MlKIy+VhDg==
+length: 3465
 -->
