@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import Foundation
+import OSLog
 import WebKit
 
 /// Built-in quick destinations for the companion reading browser.
@@ -144,6 +145,43 @@ enum CompanionBrowserLayoutPolicy: Sendable {
     }
 }
 
+/// Resolves a desktop Safari User-Agent suffix that matches the host macOS
+/// WebKit / Safari version so Google authentication does not flag a stale or
+/// mismatched spoofed browser version.
+enum CompanionBrowserUserAgentPolicy: Sendable {
+    static let fallbackSafariVersion = "18.0"
+
+    static func installedSafariVersion(
+        safariBundlePath: String = "/Applications/Safari.app"
+    ) -> String {
+        if let bundle = Bundle(path: safariBundlePath),
+           let raw = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+           let sanitized = sanitizedVersion(raw)
+        {
+            return sanitized
+        }
+        return fallbackSafariVersion
+    }
+
+    static func sanitizedVersion(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let allowed = CharacterSet(charactersIn: "0123456789.")
+        guard trimmed.unicodeScalars.allSatisfy({ allowed.contains($0) }),
+              trimmed.first?.isNumber == true,
+              trimmed.last?.isNumber == true,
+              !trimmed.contains("..")
+        else {
+            return nil
+        }
+        return trimmed
+    }
+
+    static func applicationName(safariVersion: String = installedSafariVersion()) -> String {
+        "Version/\(safariVersion) Safari/605.1.15"
+    }
+}
+
 /// Validated clipboard payload forwarded from the companion `WKWebView`.
 struct CompanionClipboardPayload: Equatable, Sendable {
     let text: String?
@@ -155,17 +193,41 @@ struct CompanionClipboardPayload: Equatable, Sendable {
 /// an embedded web page's copy attempt (for example, while focus was still in
 /// the PDF pane or after an async click handler).
 ///
-/// Security boundary:
+/// Architecture & security boundary:
+/// - Stealth isolation: the `WKScriptMessageHandler` is registered exclusively in
+///   `WKContentWorld.defaultClient`, never `.page`, so `window.webkit.messageHandlers`
+///   is never exposed to web pages (matching native Safari and avoiding Google
+///   embedded-WebView risk checks).
+/// - Auth-host opt-out: Google authentication hosts (`accounts.google.com`,
+///   `myaccount.google.com`, `accounts.youtube.com`) are skipped completely so no
+///   prototype wrappers or listeners run during Google Sign-In.
 /// - Write-only: never exposes clipboard contents back to web content.
-/// - Gesture-gated: the injected script only falls back to the native bridge
-///   after a recent trusted user interaction (`event.isTrusted` or active
-///   `navigator.userActivation`).
-/// - Per-session token: the bridge token stays inside the document-start IIFE
-///   closure so arbitrary page scripts cannot invoke the message handler directly.
+/// - Gesture-gated in `.defaultClient`: the isolated relay tracks trusted user
+///   gestures (`event.isTrusted` / `navigator.userActivation`) independently of
+///   page JavaScript.
+/// - Per-session token & opaque event channel: the native token stays exclusively
+///   inside `.defaultClient`, and `.page` <-> `.defaultClient` communicate over
+///   per-session randomized `MessageEvent` names without adding any `window` globals.
 enum CompanionClipboardBridge {
     static let messageHandlerName = "yopdfClipboard"
     static let gestureWindowMilliseconds = 5_000
     static let maxPayloadUTF8Bytes = 10 * 1024 * 1024
+    static let excludedAuthHosts: [String] = [
+        "accounts.google.com",
+        "myaccount.google.com",
+        "accounts.youtube.com"
+    ]
+
+    static func isExcludedAuthHost(_ host: String?) -> Bool {
+        guard let normalized = host?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              !normalized.isEmpty
+        else {
+            return false
+        }
+        return excludedAuthHosts.contains { excluded in
+            normalized == excluded || normalized.hasSuffix("." + excluded)
+        }
+    }
 
     /// Parses and validates a script message body from the injected bridge script.
     static func parsePayload(
@@ -208,23 +270,50 @@ enum CompanionClipboardBridge {
         return pasteboard.writeObjects([item])
     }
 
-    /// Document-start script that wraps `Clipboard.prototype.writeText` and
-    /// `Clipboard.prototype.write` with a gesture-gated native fallback.
-    static func userScriptSource(token: String) -> String {
-        let escapedToken = token
+    private static func escapeForJSString(_ value: String) -> String {
+        value
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
+    }
+
+    private static var excludedHostCheckJS: String {
+        let hostList = excludedAuthHosts
+            .map { "\"\(escapeForJSString($0))\"" }
+            .joined(separator: ", ")
+        return """
+          var host = (window.location && window.location.hostname || '').toLowerCase();
+          var excludedHosts = [\(hostList)];
+          for (var i = 0; i < excludedHosts.length; i++) {
+            var excluded = excludedHosts[i];
+            if (host === excluded || host.slice(-(excluded.length + 1)) === '.' + excluded) {
+              return;
+            }
+          }
+        """
+    }
+
+    /// Isolated-world (`WKContentWorld.defaultClient`) script that owns the native
+    /// `WKScriptMessageHandler` token and trusted-gesture tracking, relaying
+    /// fallback clipboard requests from the `.page` wrapper.
+    static func clientRelayScriptSource(
+        token: String,
+        requestEventName: String,
+        responseEventName: String
+    ) -> String {
+        let escapedToken = escapeForJSString(token)
+        let escapedReq = escapeForJSString(requestEventName)
+        let escapedRes = escapeForJSString(responseEventName)
 
         return """
         (function() {
-          if (window.__yopdfClipboardBridgeInstalled) { return; }
-          window.__yopdfClipboardBridgeInstalled = true;
-
+        \(excludedHostCheckJS)
           var handlers = window.webkit && window.webkit.messageHandlers;
           var handler = handlers && handlers.\(messageHandlerName);
           if (!handler || typeof handler.postMessage !== 'function') { return; }
 
           var token = "\(escapedToken)";
+          var reqEvent = "\(escapedReq)";
+          var resEvent = "\(escapedRes)";
           var gestureWindowMs = \(gestureWindowMilliseconds);
           var postClipboardMessage = handler.postMessage.bind(handler);
           var lastTrustedGestureTime = 0;
@@ -246,20 +335,112 @@ enum CompanionClipboardBridge {
             return lastTrustedGestureTime > 0 && (Date.now() - lastTrustedGestureTime) <= gestureWindowMs;
           };
 
-          var sendToNative = function(payload) {
-            var message = { token: token };
-            if (typeof payload.text === 'string') { message.text = payload.text; }
-            if (typeof payload.html === 'string') { message.html = payload.html; }
-            return postClipboardMessage(message).then(function(ok) {
-              if (!ok) {
-                throw new DOMException('Clipboard write rejected.', 'NotAllowedError');
-              }
-            });
+          var replyToPage = function(id, ok) {
+            try {
+              window.dispatchEvent(new MessageEvent(resEvent, {
+                data: JSON.stringify({ id: id, ok: !!ok })
+              }));
+            } catch (_) {}
           };
 
+          window.addEventListener(reqEvent, function(event) {
+            var raw = event && event.data;
+            if (typeof raw !== 'string') { return; }
+            var req;
+            try {
+              req = JSON.parse(raw);
+            } catch (_) {
+              return;
+            }
+            if (!req || typeof req.id !== 'string') { return; }
+            if (!hasRecentTrustedGesture()) {
+              replyToPage(req.id, false);
+              return;
+            }
+            var message = { token: token };
+            if (typeof req.text === 'string') { message.text = req.text; }
+            if (typeof req.html === 'string') { message.html = req.html; }
+            if (message.text === undefined && message.html === undefined) {
+              replyToPage(req.id, false);
+              return;
+            }
+            postClipboardMessage(message).then(function(ok) {
+              replyToPage(req.id, !!ok);
+            }, function() {
+              replyToPage(req.id, false);
+            });
+          });
+        })();
+        """
+    }
+
+    /// Page-world (`WKContentWorld.page`) document-start script that wraps
+    /// `Clipboard.prototype.writeText` and `Clipboard.prototype.write` without
+    /// touching `window.webkit` or setting any properties on `window`.
+    static func pageScriptSource(
+        requestEventName: String,
+        responseEventName: String
+    ) -> String {
+        let escapedReq = escapeForJSString(requestEventName)
+        let escapedRes = escapeForJSString(responseEventName)
+
+        return """
+        (function() {
+        \(excludedHostCheckJS)
           var clipboardProto = (window.Clipboard && window.Clipboard.prototype)
             || (navigator.clipboard && Object.getPrototypeOf(navigator.clipboard));
           if (!clipboardProto) { return; }
+
+          var reqEvent = "\(escapedReq)";
+          var resEvent = "\(escapedRes)";
+          var nextId = 1;
+          var pending = Object.create(null);
+
+          window.addEventListener(resEvent, function(event) {
+            var raw = event && event.data;
+            if (typeof raw !== 'string') { return; }
+            var res;
+            try {
+              res = JSON.parse(raw);
+            } catch (_) {
+              return;
+            }
+            if (!res || typeof res.id !== 'string') { return; }
+            var entry = pending[res.id];
+            if (!entry) { return; }
+            delete pending[res.id];
+            clearTimeout(entry.timer);
+            if (res.ok) {
+              entry.resolve();
+            } else {
+              entry.reject(new DOMException('Clipboard write rejected.', 'NotAllowedError'));
+            }
+          });
+
+          var sendToNative = function(payload) {
+            return new Promise(function(resolve, reject) {
+              var id = String(nextId++);
+              var timer = setTimeout(function() {
+                if (pending[id]) {
+                  delete pending[id];
+                  reject(new DOMException('Clipboard write timed out.', 'NotAllowedError'));
+                }
+              }, 2000);
+              pending[id] = { resolve: resolve, reject: reject, timer: timer };
+              var message = { id: id };
+              if (typeof payload.text === 'string') { message.text = payload.text; }
+              if (typeof payload.html === 'string') { message.html = payload.html; }
+              try {
+                window.dispatchEvent(new MessageEvent(reqEvent, {
+                  data: JSON.stringify(message)
+                }));
+              } catch (err) {
+                delete pending[id];
+                clearTimeout(timer);
+                reject(err);
+              }
+            });
+          };
 
           var origWriteText = typeof clipboardProto.writeText === 'function' ? clipboardProto.writeText : null;
           var origWrite = typeof clipboardProto.write === 'function' ? clipboardProto.write : null;
@@ -267,10 +448,9 @@ enum CompanionClipboardBridge {
           clipboardProto.writeText = function(text) {
             var stringText = (text === undefined || text === null) ? '' : String(text);
             var fallback = function(err) {
-              if (!hasRecentTrustedGesture()) {
+              return sendToNative({ text: stringText }).catch(function() {
                 throw err || new DOMException('Document is not focused.', 'NotAllowedError');
-              }
-              return sendToNative({ text: stringText });
+              });
             };
 
             if (!origWriteText) {
@@ -286,9 +466,6 @@ enum CompanionClipboardBridge {
           if (origWrite) {
             clipboardProto.write = function(items) {
               var fallback = function(err) {
-                if (!hasRecentTrustedGesture()) {
-                  throw err || new DOMException('Document is not focused.', 'NotAllowedError');
-                }
                 var itemArray = items ? Array.from(items) : [];
                 if (itemArray.length === 0) {
                   throw err || new DOMException('No clipboard items provided.', 'NotAllowedError');
@@ -309,6 +486,8 @@ enum CompanionClipboardBridge {
 
                 return Promise.all([plainPromise, htmlPromise]).then(function(results) {
                   return sendToNative({ text: results[0], html: results[1] });
+                }).catch(function() {
+                  throw err || new DOMException('Document is not focused.', 'NotAllowedError');
                 });
               };
 
@@ -359,10 +538,9 @@ final class CompanionBrowserSession: NSObject, ObservableObject {
     /// Keeps Google/Gemini login cookies persistent across launches while isolated to YoPDF.
     private static let persistentDataStoreID = UUID(uuidString: "9D3E6A41-6C74-4E53-9B3C-6F1A4B2E8C10")!
 
-    /// Standard macOS Desktop Safari user agent so Google OAuth and Gemini render
-    /// with full desktop support rather than blocking an unrecognized embedded WebView.
-    private static let safariUserAgent =
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
+    #if DEBUG
+    private static let logger = Logger(subsystem: "app.yopdf", category: "CompanionBrowser")
+    #endif
 
     @Published var isPresented: Bool = false
     @Published var panelWidth: CGFloat
@@ -380,6 +558,8 @@ final class CompanionBrowserSession: NSObject, ObservableObject {
     private let usePersistentDataStore: Bool
     private let clipboardWriter: @MainActor (CompanionClipboardPayload) -> Bool
     private let clipboardBridgeToken = UUID().uuidString
+    private let clipboardRequestEventName = "yopdf-cb-req-\(UUID().uuidString.lowercased())"
+    private let clipboardResponseEventName = "yopdf-cb-res-\(UUID().uuidString.lowercased())"
     private var backingWebView: WKWebView?
     private var kvoObservations: [NSKeyValueObservation] = []
     private var popupWindows: [ObjectIdentifier: NSWindow] = [:]
@@ -449,7 +629,7 @@ final class CompanionBrowserSession: NSObject, ObservableObject {
             webView.stopLoading()
             webView.configuration.userContentController.removeScriptMessageHandler(
                 forName: CompanionClipboardBridge.messageHandlerName,
-                contentWorld: .page
+                contentWorld: .defaultClient
             )
             webView.configuration.userContentController.removeAllUserScripts()
             webView.navigationDelegate = nil
@@ -554,26 +734,43 @@ final class CompanionBrowserSession: NSObject, ObservableObject {
         configuration.websiteDataStore = usePersistentDataStore
             ? WKWebsiteDataStore(forIdentifier: Self.persistentDataStoreID)
             : .nonPersistent()
+        configuration.applicationNameForUserAgent = CompanionBrowserUserAgentPolicy.applicationName()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
 
         let userContentController = WKUserContentController()
         userContentController.addScriptMessageHandler(
             WeakCompanionClipboardMessageHandler(session: self),
-            contentWorld: .page,
+            contentWorld: .defaultClient,
             name: CompanionClipboardBridge.messageHandlerName
         )
-        let clipboardScript = WKUserScript(
-            source: CompanionClipboardBridge.userScriptSource(token: clipboardBridgeToken),
+        let clientRelayScript = WKUserScript(
+            source: CompanionClipboardBridge.clientRelayScriptSource(
+                token: clipboardBridgeToken,
+                requestEventName: clipboardRequestEventName,
+                responseEventName: clipboardResponseEventName
+            ),
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: false,
+            in: .defaultClient
+        )
+        let pageClipboardScript = WKUserScript(
+            source: CompanionClipboardBridge.pageScriptSource(
+                requestEventName: clipboardRequestEventName,
+                responseEventName: clipboardResponseEventName
+            ),
             injectionTime: .atDocumentStart,
             forMainFrameOnly: false,
             in: .page
         )
-        userContentController.addUserScript(clipboardScript)
+        userContentController.addUserScript(clientRelayScript)
+        userContentController.addUserScript(pageClipboardScript)
         configuration.userContentController = userContentController
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
-        webView.customUserAgent = Self.safariUserAgent
+        #if DEBUG
+        webView.isInspectable = true
+        #endif
         webView.allowsBackForwardNavigationGestures = true
         webView.allowsMagnification = true
         webView.navigationDelegate = self
@@ -669,7 +866,9 @@ extension CompanionBrowserSession: WKNavigationDelegate, WKUIDelegate {
 
             if isLikelyPopup {
                 let popupWebView = WKWebView(frame: NSRect(x: 0, y: 0, width: 520, height: 680), configuration: configuration)
-                popupWebView.customUserAgent = Self.safariUserAgent
+                #if DEBUG
+                popupWebView.isInspectable = true
+                #endif
                 popupWebView.uiDelegate = self
                 popupWebView.navigationDelegate = self
 
@@ -702,6 +901,42 @@ extension CompanionBrowserSession: WKNavigationDelegate, WKUIDelegate {
             window.close()
         }
     }
+
+    #if DEBUG
+    func webView(
+        _ webView: WKWebView,
+        didFailProvisionalNavigation navigation: WKNavigation!,
+        withError error: Error
+    ) {
+        let nsError = error as NSError
+        guard !(nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled) else {
+            return
+        }
+        Self.logger.error(
+            "Provisional navigation failed (url=\(webView.url?.absoluteString ?? "nil", privacy: .public)): \(error.localizedDescription, privacy: .public)"
+        )
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        didFail navigation: WKNavigation!,
+        withError error: Error
+    ) {
+        let nsError = error as NSError
+        guard !(nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled) else {
+            return
+        }
+        Self.logger.error(
+            "Navigation failed (url=\(webView.url?.absoluteString ?? "nil", privacy: .public)): \(error.localizedDescription, privacy: .public)"
+        )
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        Self.logger.error(
+            "WebContent process terminated (url=\(webView.url?.absoluteString ?? "nil", privacy: .public))"
+        )
+    }
+    #endif
 
     func webView(
         _ webView: WKWebView,

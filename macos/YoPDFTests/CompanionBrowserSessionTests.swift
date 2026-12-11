@@ -1,3 +1,4 @@
+import WebKit
 import XCTest
 @testable import YoPDFCore
 
@@ -291,7 +292,12 @@ final class CompanionBrowserSessionTests: XCTestCase {
             weakSession = session
 
             let webView = session.ensureWebView()
-            XCTAssertEqual(webView.configuration.userContentController.userScripts.count, 1)
+            XCTAssertEqual(webView.configuration.userContentController.userScripts.count, 2)
+            XCTAssertEqual(
+                webView.configuration.applicationNameForUserAgent,
+                CompanionBrowserUserAgentPolicy.applicationName()
+            )
+            XCTAssertTrue(webView.customUserAgent?.isEmpty ?? true)
 
             // Reject forged message with invalid token.
             XCTAssertFalse(session.handleClipboardBridgeMessage(["token": "forged", "text": "nope"]))
@@ -302,5 +308,214 @@ final class CompanionBrowserSessionTests: XCTestCase {
         }
 
         XCTAssertNil(weakSession, "WKUserContentController must not strongly retain CompanionBrowserSession.")
+    }
+
+    // MARK: - Safari UA Policy & Stealth Isolation
+
+    func testUserAgentPolicySanitizesVersionsAndBuildsSafariSuffix() {
+        XCTAssertEqual(CompanionBrowserUserAgentPolicy.sanitizedVersion("27.2"), "27.2")
+        XCTAssertEqual(CompanionBrowserUserAgentPolicy.sanitizedVersion(" 18.3.1 \n"), "18.3.1")
+        XCTAssertNil(CompanionBrowserUserAgentPolicy.sanitizedVersion(""))
+        XCTAssertNil(CompanionBrowserUserAgentPolicy.sanitizedVersion("27..2"))
+        XCTAssertNil(CompanionBrowserUserAgentPolicy.sanitizedVersion("27.2 beta"))
+        XCTAssertNil(CompanionBrowserUserAgentPolicy.sanitizedVersion(".27"))
+
+        XCTAssertEqual(
+            CompanionBrowserUserAgentPolicy.installedSafariVersion(safariBundlePath: "/nonexistent/Safari.app"),
+            CompanionBrowserUserAgentPolicy.fallbackSafariVersion
+        )
+        XCTAssertEqual(
+            CompanionBrowserUserAgentPolicy.applicationName(safariVersion: "27.2"),
+            "Version/27.2 Safari/605.1.15"
+        )
+    }
+
+    func testClipboardBridgeExcludesGoogleAuthHostsOnly() {
+        XCTAssertTrue(CompanionClipboardBridge.isExcludedAuthHost("accounts.google.com"))
+        XCTAssertTrue(CompanionClipboardBridge.isExcludedAuthHost("ACCOUNTS.GOOGLE.COM"))
+        XCTAssertTrue(CompanionClipboardBridge.isExcludedAuthHost("sub.accounts.google.com"))
+        XCTAssertTrue(CompanionClipboardBridge.isExcludedAuthHost("myaccount.google.com"))
+        XCTAssertTrue(CompanionClipboardBridge.isExcludedAuthHost("accounts.youtube.com"))
+
+        XCTAssertFalse(CompanionClipboardBridge.isExcludedAuthHost("gemini.google.com"))
+        XCTAssertFalse(CompanionClipboardBridge.isExcludedAuthHost("chatgpt.com"))
+        XCTAssertFalse(CompanionClipboardBridge.isExcludedAuthHost("claude.ai"))
+        XCTAssertFalse(CompanionClipboardBridge.isExcludedAuthHost("evil-accounts.google.com"))
+        XCTAssertFalse(CompanionClipboardBridge.isExcludedAuthHost(nil))
+    }
+
+    @MainActor
+    func testWebViewHidesWebKitMessageHandlersFromPageWorldAndSkipsGoogleAuthHost() async throws {
+        let suiteName = "app.yopdf.tests.companion.stealth.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let session = CompanionBrowserSession(
+            initialPreset: .gemini,
+            userDefaults: defaults,
+            usePersistentDataStore: false
+        )
+        defer { session.closeAndReleaseMemory() }
+
+        let webView = session.ensureWebView()
+        webView.stopLoading()
+
+        // Load a disposable local HTML string with an accounts.google.com base URL so
+        // the document-start scripts observe hostname == "accounts.google.com" without network IO.
+        let loadExpectation = expectation(description: "accounts.google.com HTML loaded")
+        final class LoadDelegate: NSObject, WKNavigationDelegate {
+            let onFinish: @MainActor () -> Void
+            init(onFinish: @escaping @MainActor () -> Void) { self.onFinish = onFinish }
+            func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+                onFinish()
+            }
+        }
+        let loadDelegate = LoadDelegate { loadExpectation.fulfill() }
+        webView.navigationDelegate = loadDelegate
+        webView.loadHTMLString(
+            "<!doctype html><html><body>auth</body></html>",
+            baseURL: URL(string: "https://accounts.google.com/v3/signin")
+        )
+        await fulfillment(of: [loadExpectation], timeout: 10)
+
+        let inspection = try await webView.evaluateJavaScript("""
+            ({
+                userAgent: navigator.userAgent,
+                hasWebkitMessageHandlers: !!(window.webkit && window.webkit.messageHandlers),
+                hasBridgeGlobal: ('__yopdfClipboardBridgeInstalled' in window),
+                writeTextSource: (window.Clipboard && window.Clipboard.prototype && window.Clipboard.prototype.writeText)
+                    ? String(window.Clipboard.prototype.writeText)
+                    : ''
+            })
+        """) as? [String: Any]
+
+        let userAgent = try XCTUnwrap(inspection?["userAgent"] as? String)
+        XCTAssertTrue(
+            userAgent.contains(CompanionBrowserUserAgentPolicy.applicationName()),
+            "Expected Safari UA suffix in navigator.userAgent, got: \(userAgent)"
+        )
+        XCTAssertEqual(inspection?["hasWebkitMessageHandlers"] as? Bool, false)
+        XCTAssertEqual(inspection?["hasBridgeGlobal"] as? Bool, false)
+
+        if let writeTextSource = inspection?["writeTextSource"] as? String, !writeTextSource.isEmpty {
+            XCTAssertTrue(
+                writeTextSource.contains("[native code]"),
+                "accounts.google.com must keep native Clipboard.prototype.writeText untouched, got: \(writeTextSource)"
+            )
+        }
+    }
+
+    @MainActor
+    func testMessageEventBridgeCrossesPageToDefaultClientWorld() async throws {
+        let suiteName = "app.yopdf.tests.companion.worldbridge.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        var writtenPayloads: [CompanionClipboardPayload] = []
+        let session = CompanionBrowserSession(
+            initialPreset: .chatgpt,
+            userDefaults: defaults,
+            usePersistentDataStore: false,
+            clipboardWriter: { payload in
+                writtenPayloads.append(payload)
+                return true
+            }
+        )
+        defer { session.closeAndReleaseMemory() }
+
+        let webView = session.ensureWebView()
+        webView.stopLoading()
+
+        let loadExpectation = expectation(description: "chatgpt.com HTML loaded")
+        final class LoadDelegate: NSObject, WKNavigationDelegate {
+            let onFinish: @MainActor () -> Void
+            init(onFinish: @escaping @MainActor () -> Void) { self.onFinish = onFinish }
+            func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+                onFinish()
+            }
+        }
+        let loadDelegate = LoadDelegate { loadExpectation.fulfill() }
+        webView.navigationDelegate = loadDelegate
+        webView.loadHTMLString(
+            "<!doctype html><html><body>chat</body></html>",
+            baseURL: URL(string: "https://chatgpt.com/")
+        )
+        await fulfillment(of: [loadExpectation], timeout: 10)
+
+        // Confirm `.page` still sees no window.webkit.messageHandlers on chatgpt.com,
+        // while `.defaultClient` has the handler and `.page` wrapped Clipboard.prototype.writeText.
+        let pageCheck = try await webView.evaluateJavaScript("""
+            ({
+                hasWebkitMessageHandlers: !!(window.webkit && window.webkit.messageHandlers),
+                hasBridgeGlobal: ('__yopdfClipboardBridgeInstalled' in window),
+                writeTextIsNative: (window.Clipboard && window.Clipboard.prototype && window.Clipboard.prototype.writeText)
+                    ? String(window.Clipboard.prototype.writeText).includes('[native code]')
+                    : true
+            })
+        """) as? [String: Any]
+
+        XCTAssertEqual(pageCheck?["hasWebkitMessageHandlers"] as? Bool, false)
+        XCTAssertEqual(pageCheck?["hasBridgeGlobal"] as? Bool, false)
+        XCTAssertEqual(pageCheck?["writeTextIsNative"] as? Bool, false)
+
+        let clientHasHandler = try await webView.callAsyncJavaScript(
+            "return !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.yopdfClipboard);",
+            arguments: [:],
+            in: nil,
+            contentWorld: .defaultClient
+        ) as? Bool
+        XCTAssertEqual(clientHasHandler, true)
+
+        // Prove MessageEvent string payloads actually traverse .page <-> .defaultClient
+        // in this WebKit runtime (not stripped across isolated worlds).
+        _ = try await webView.callAsyncJavaScript(
+            """
+            window.addEventListener('yopdf-test-ping', function(e) {
+                window.dispatchEvent(new MessageEvent('yopdf-test-pong', { data: 'echo:' + e.data }));
+            }, { once: true });
+            """,
+            arguments: [:],
+            in: nil,
+            contentWorld: .defaultClient
+        )
+        let roundTrip = try await webView.callAsyncJavaScript(
+            """
+            return await new Promise(function(resolve) {
+                var timer = setTimeout(function() { resolve('timeout'); }, 1000);
+                window.addEventListener('yopdf-test-pong', function(e) {
+                    clearTimeout(timer);
+                    resolve(e.data);
+                }, { once: true });
+                window.dispatchEvent(new MessageEvent('yopdf-test-ping', { data: 'payload-123' }));
+            });
+            """,
+            arguments: [:],
+            in: nil,
+            contentWorld: .page
+        ) as? String
+        XCTAssertEqual(roundTrip, "echo:payload-123")
+
+        // Trigger the fallback path without touching NSPasteboard.general: invoking
+        // Clipboard.prototype.writeText with an invalid receiver causes native origWriteText
+        // to reject/throw, exercising the full .page -> .defaultClient -> native clipboardWriter
+        // round-trip (callAsyncJavaScript supplies active user activation).
+        let fallbackOutcome = try await webView.callAsyncJavaScript(
+            """
+            try {
+                await window.Clipboard.prototype.writeText.call({}, 'bridged-from-page-world');
+                return 'resolved';
+            } catch (err) {
+                return (err && err.name) || 'error';
+            }
+            """,
+            arguments: [:],
+            in: nil,
+            contentWorld: .page
+        ) as? String
+        XCTAssertEqual(fallbackOutcome, "resolved")
+        XCTAssertEqual(
+            writtenPayloads,
+            [CompanionClipboardPayload(text: "bridged-from-page-world", html: nil)]
+        )
     }
 }
