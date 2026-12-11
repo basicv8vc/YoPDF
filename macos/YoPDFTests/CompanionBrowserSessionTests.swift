@@ -518,4 +518,26 @@ final class CompanionBrowserSessionTests: XCTestCase {
             [CompanionClipboardPayload(text: "bridged-from-page-world", html: nil)]
         )
     }
+
+    @MainActor
+    func testWebViewKeepsDefaultDrawsBackgroundEnabled() {
+        let suiteName = "app.yopdf.tests.companion.bg.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let session = CompanionBrowserSession(
+            initialPreset: .gemini,
+            userDefaults: defaults,
+            usePersistentDataStore: false
+        )
+        defer { session.closeAndReleaseMemory() }
+
+        let webView = session.ensureWebView()
+        webView.stopLoading()
+
+        // Disabling private `drawsBackground` on macOS WKWebView causes magenta
+        // compositing tile artifacts during cross-origin navigation (e.g. Google Sign-In).
+        XCTAssertEqual(webView.value(forKey: "drawsBackground") as? Bool, true)
+        XCTAssertNotNil(webView.underPageBackgroundColor)
+    }
 }

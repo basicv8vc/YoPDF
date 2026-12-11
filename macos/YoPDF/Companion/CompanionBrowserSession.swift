@@ -775,7 +775,7 @@ final class CompanionBrowserSession: NSObject, ObservableObject {
         webView.allowsMagnification = true
         webView.navigationDelegate = self
         webView.uiDelegate = self
-        webView.setValue(false, forKey: "drawsBackground")
+        webView.underPageBackgroundColor = .windowBackgroundColor
 
         backingWebView = webView
         isWebViewLoaded = true
