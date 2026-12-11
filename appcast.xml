@@ -6,6 +6,21 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>YoPDF</title>
         <item>
+            <title>2026.12.11</title>
+            <pubDate>Fri, 11 Dec 2026 15:27:28 +0900</pubDate>
+            <link>https://github.com/basicv8vc/YoPDF/releases</link>
+            <sparkle:version>20</sparkle:version>
+            <sparkle:shortVersionString>2026.12.11</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[## What's Changed
+* fix(macos): avoid embedded WKWebView signals during Google/Gemini sign-in by @basicv8vc in https://github.com/basicv8vc/YoPDF/pull/73
+
+
+**Full Changelog**: https://github.com/basicv8vc/YoPDF/compare/v2026.12.9...v2026.12.11
+]]></description>
+            <enclosure url="https://github.com/basicv8vc/YoPDF/releases/download/v2026.12.11/YoPDF-2026.12.11-build20-universal.dmg" length="7739025" type="application/octet-stream" sparkle:edSignature="yzD7L28Ag/NjY+Acm+k8vcfx6d+tEDdzJIPyCK49m2OYWgRscvGdcY3wp0bTdsjMlfTlRn9a87hOQbkUnV0gAQ=="/>
+        </item>
+        <item>
             <title>2026.12.9</title>
             <pubDate>Wed, 09 Dec 2026 17:03:06 +0900</pubDate>
             <link>https://github.com/basicv8vc/YoPDF/releases</link>
@@ -32,24 +47,9 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 ]]></description>
             <enclosure url="https://github.com/basicv8vc/YoPDF/releases/download/v2026.12.6.2/YoPDF-2026.12.6.2-build18-universal.dmg" length="7733958" type="application/octet-stream" sparkle:edSignature="tdglEU/A1r7cMHM5QRoH19vbqTgXHERlqjyaOubKU/ZVQk8XbrQIm2F/tb4gOx0w8ovaE0oSYp2yWrv1TvMkCw=="/>
         </item>
-        <item>
-            <title>2026.12.6</title>
-            <pubDate>Sun, 06 Dec 2026 13:05:50 +0900</pubDate>
-            <link>https://github.com/basicv8vc/YoPDF/releases</link>
-            <sparkle:version>17</sparkle:version>
-            <sparkle:shortVersionString>2026.12.6</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[## What's Changed
-* fix(macos): bridge clipboard writes in companion WKWebView by @basicv8vc in https://github.com/basicv8vc/YoPDF/pull/70
-
-
-**Full Changelog**: https://github.com/basicv8vc/YoPDF/compare/v2026.11.25...v2026.12.6
-]]></description>
-            <enclosure url="https://github.com/basicv8vc/YoPDF/releases/download/v2026.12.6/YoPDF-2026.12.6-build17-universal.dmg" length="7688749" type="application/octet-stream" sparkle:edSignature="WTteHonFgCavVwnbAVH8zRo6mp5davHOgmAFGNT4GsB38qfSr7Es2AeSSv4pTDOVLauMHJQs/vlbVKN5Yt8MDw=="/>
-        </item>
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: hMRhVHeag2IT/LDpayArLgjtWkFAC6E1MoWvc0f25QTZs8h7AyQ1mynLUwNbdUA6kawSnpzJNwD+MlKIy+VhDg==
-length: 3465
+edSignature: nRkua0ImOPrbm87sEpxrVu6761PkNNRn9pNvY/ui1kJmsnvyfKsPlctVB4STYjI7IQCPZqHYcThm1kn6DP0jDA==
+length: 3484
 -->
